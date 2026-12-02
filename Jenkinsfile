@@ -1,0 +1,92 @@
+pipeline{
+   agent any
+   parameters{
+      choice(name: 'APP_DEPLOYMENT',
+             choices: ['Testing', 'Development', 'Production'],
+             description: 'Select a deployment environment')
+              }
+
+   environment{
+             APP_NAME = 'jova'
+             APP_VERSION = '1.0-SNAPSHOT'
+             BUILD_TOOL = 'maven'
+               }
+
+   options{skipStagesAfterUnstable()}
+
+   triggers{
+         pollSCM('H/5 * * * *')
+           }
+
+   stages{
+     
+      stage('Configurations'){
+         steps{
+          echo 'Checking configurations'
+          sh '''git --version
+                java --version
+                mvn --version'''
+               }
+              }
+               
+       stage('Parameters'){
+           steps{
+              echo "Select a deployment environment: ${params.APP_DEPLOYMENT}"
+                 }
+       }
+       stage('environment'){
+           steps{
+              echo "Application name: ${env.APP_NAME}"
+                }
+               }
+
+       stage('Compilation'){
+            steps{
+              echo 'Compiling application'
+              sh '''cd maven-demo
+                    mvn clean compile'''
+                  }
+                 } 
+
+        stage('Test'){
+             steps{
+              catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE')
+               
+                {echo 'Conducting test on the application'
+                
+                sh '''cd maven-demo
+                       mvn test'''}
+                   }
+                  }
+
+         stage('Build'){
+              steps{
+                echo 'Packaging the application'
+                sh '''cd maven-demo
+                      mvn package -DskipTests'''
+                   }
+                  }
+
+         stage('Condition'){
+            when{
+              expression{
+                 params.APP_DEPLOYMENT == "Production"}
+                 }
+               steps{
+                  echo 'Deploying to Production'
+                    }
+                   }
+                  }
+
+           post{
+            success{
+               archiveArtifacts(artifacts: 'maven-demo/target/*.jar', fingerprint: true)
+               echo 'Congratulations, pipeline executed successfully'
+                    }
+            always{junit 'maven-demo/target/surefire-reports/Test-*.xml'
+                   echo 'End of pipeline'
+                    }
+            unstable{ echo 'Build unstable, investigate your code'}
+        }
+   
+}
